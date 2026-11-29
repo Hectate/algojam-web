@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stereo Maze — AlgoJam Experiments</title>
+<meta name="description" content="A 10 PRINT maze with ΛJ hidden in it as an autostereogram. Relax your eyes to see it float.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cstyle%3Erect{fill:%231f5a6f}path{stroke:%23effcff}@media(prefers-color-scheme:dark){rect{fill:%23163238}path{stroke:%236fd8e8}}%3C/style%3E%3Crect width='16' height='16' rx='3'/%3E%3Cpath d='M4 13 8 5l4 8' stroke-width='2' fill='none'/%3E%3C/svg%3E">
+<style>
+  /* Seafoam palette, copied from the main page. Keep both dark blocks in sync. */
+  :root {
+    --bg: #cde3e5;
+    --card: #d9f7ff;
+    --fg: #000;
+    --muted: #2f4a50;
+    --accent: #1f5a6f;
+    --border: #76a6af;
+    --on-accent: #effcff;
+    --toggle-icon: "\263E\FE0E";
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not(:has(#theme:checked)) {
+      --bg: #0f2226;
+      --card: #163238;
+      --fg: #e3f4f6;
+      --muted: #a3c4c9;
+      --accent: #6fd8e8;
+      --border: #2e6470;
+      --on-accent: #06222a;
+      --toggle-icon: "\2600\FE0E";
+      color-scheme: dark;
+    }
+  }
+  @media (prefers-color-scheme: light) {
+    :root:has(#theme:checked) {
+      --bg: #0f2226;
+      --card: #163238;
+      --fg: #e3f4f6;
+      --muted: #a3c4c9;
+      --accent: #6fd8e8;
+      --border: #2e6470;
+      --on-accent: #06222a;
+      --toggle-icon: "\2600\FE0E";
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: var(--bg) linear-gradient(135deg,
+      color-mix(in srgb, var(--accent) 14%, var(--bg)),
+      var(--bg) 45%,
+      color-mix(in srgb, var(--accent) 10%, var(--bg)));
+    color: var(--fg);
+    font: 17px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main, footer { max-width: 42rem; margin: 0 auto; padding: 0 1rem; }
+  header { padding: 4rem 0 2rem; text-align: right; }
+  h1 { font-size: clamp(2.5rem, 8vw, 4rem); line-height: 1; margin: 0; letter-spacing: -0.03em; }
+  h1 .jam { color: var(--accent); }
+  .tagline { font-size: 1.25rem; color: var(--muted); margin: 0.75rem 0 0; }
+  .back { position: absolute; top: 1.4rem; left: 1rem; }
+  h2 { font-size: 1.15rem; margin: 0 0 0.5rem; text-align: right; }
+  section {
+    border: 1.5px solid transparent;
+    background: linear-gradient(var(--card), var(--card)) padding-box,
+                linear-gradient(135deg, var(--accent), transparent 60%) border-box;
+    padding: 1.25rem 1.5rem; margin-bottom: 1.25rem;
+  }
+  section > :last-child { margin-bottom: 0; }
+  a { color: var(--accent); font-weight: 600; }
+  ol, ul { padding-left: 1.25rem; }
+  footer { padding-top: 2rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.875rem; }
+  .theme { position: absolute; top: 1rem; right: 1rem; cursor: pointer; }
+  .theme input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
+  .theme span { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border: 1px solid var(--border); border-radius: 50%; color: var(--accent); background: var(--card); font-size: 1.25rem; line-height: 1; }
+  .theme span::before { content: var(--toggle-icon); }
+  .theme input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* The stereogram runs edge to edge: a wider image gives more repeats to lock onto */
+  .stage { height: min(78vh, 56rem); min-height: 20rem; margin: 0 0 1.25rem; border-block: 1.5px solid var(--border); background: var(--card); }
+  .stage canvas { display: block; width: 100%; height: 100%; cursor: pointer; }
+
+  .controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: 0.9rem 1.25rem; align-items: end; }
+  .controls label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.9rem; font-weight: 600; }
+  .controls output { font-weight: 400; color: var(--muted); }
+  .controls input, .controls select, .controls button { font: inherit; accent-color: var(--accent); }
+  .controls input[type="text"], .controls select { padding: 0.35rem 0.5rem; border: 1px solid var(--border); background: var(--bg); color: var(--fg); }
+  .controls .check { flex-direction: row; align-items: center; gap: 0.5rem; }
+  .controls button { padding: 0.5rem 1rem; background: var(--accent); color: var(--on-accent); border: 1px solid var(--border); font-weight: 600; cursor: pointer; }
+  .controls button:hover { filter: brightness(1.12); }
+  .controls :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  code { font-size: 0.95em; }
+</style>
+</head>
+<body>
+<label class="theme" title="Switch light/dark theme"><input type="checkbox" id="theme" aria-label="Switch light/dark theme"><span aria-hidden="true"></span></label>
+<a class="back" href="../">← AlgoJam</a>
+<main>
+  <header>
+    <h1>Stereo <span class="jam">Maze</span></h1>
+    <p class="tagline">A 10 PRINT maze with something hiding in its depth.</p>
+  </header>
+</main>
+
+<div class="stage"><canvas id="maze" role="img" aria-label="A random maze of diagonal lines. Viewed as an autostereogram, hidden text floats above it."></canvas></div>
+
+<main>
+  <section id="controls">
+    <h2>Controls</h2>
+    <div class="controls">
+      <label>Viewing
+        <select id="view">
+          <option value="wall">Wall-eyed (look through)</option>
+          <option value="cross">Cross-eyed</option>
+        </select>
+      </label>
+      <label>Hidden text <input type="text" id="text" value="ΛJ" maxlength="8" spellcheck="false"></label>
+      <label>Cell size <output id="cellOut"></output><input type="range" id="cell" min="5" max="16" value="8"></label>
+      <label>Period <output id="periodOut"></output><input type="range" id="period" min="6" max="20" value="12"></label>
+      <label>Depth <output id="depthOut"></output><input type="range" id="depth" min="1" max="3" value="1"></label>
+      <label class="check"><input type="checkbox" id="peek"> Show the hidden shape</label>
+      <button type="button" id="again">New maze</button>
+    </div>
+  </section>
+
+  <section id="how-to-see">
+    <h2>How to see it</h2>
+    <ol>
+      <li>Look at the two dots above the maze.</li>
+      <li><b>Wall-eyed:</b> let your focus drift past the screen, as if staring at something behind it. <b>Cross-eyed:</b> cross your eyes slightly, or focus on a fingertip held between you and the screen.</li>
+      <li>When the two dots become three, hold that and slowly look down into the maze. The text appears as a raised layer.</li>
+    </ol>
+    <p>If the text looks sunken instead of raised, you're viewing the other way. Switch the Viewing option to match.</p>
+  </section>
+
+  <section id="how-it-works">
+    <h2>How it works</h2>
+    <p>Each cell is a <code>/</code> or <code>\</code>, as in the BASIC one-liner <code>10 PRINT CHR$(205.5+RND(1)); : GOTO 10</code>. One cell can't be high or low by itself. Depth comes from how far apart your two eyes find matching patterns.</p>
+    <p>So every row is built to repeat itself. In the background, each cell matches the cell one <i>period</i> to its left. Inside the hidden shape, it matches a cell a little closer (or a little further, for cross-eyed viewing). When your eyes lock onto the background repeat, the shorter repeat inside the shape lands at a different depth, and the text floats out.</p>
+    <p>Each row is solved with the symmetric linking method from Thimbleby, Inglis and Witten's 1994 paper on random-dot stereograms. That keeps ghost echoes at the shape's edges small. Any mix of slashes is still a valid maze, so the copying never breaks it.</p>
+  </section>
+</main>
+
+<footer>
+  <p>Click the maze to draw a new one. Part of the <a href="../">AlgoJam</a> experiments.</p>
+</footer>
+
+<script>
+(function () {
+  var canvas = document.getElementById('maze');
+  var ctx = canvas.getContext('2d');
+  var $ = function (id) { return document.getElementById(id); };
+  var BAND = 32; // px strip at the top for the fusion guide dots
+
+  var cols = 0, rows = 0, cell = 8, x0 = 0, cells, mask, w = 0, h = 0;
+
+  function opts() {
+    return {
+      cell: +$('cell').value,
+      period: +$('period').value,
+      depth: +$('depth').value,
+      cross: $('view').value === 'cross',
+      text: $('text').value.trim() || 'ΛJ',
+      peek: $('peek').checked
+    };
+  }
+
+  function labels(o) {
+    $('cellOut').textContent = o.cell + ' px';
+    $('periodOut').textContent = o.period + ' cells (' + o.period * o.cell + ' px)';
+    $('depthOut').textContent = o.depth + (o.depth === 1 ? ' cell' : ' cells');
+  }
+
+  // Draw the hidden text at one pixel per maze cell, then threshold it into an on/off mask.
+  function buildMask(o) {
+    var c = document.createElement('canvas');
+    c.width = cols; c.height = rows;
+    var g = c.getContext('2d');
+    var font = function (px) { return '900 ' + px + 'px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif'; };
+    g.font = font(100);
+    if ('letterSpacing' in g) g.letterSpacing = '8px';
+    var m = g.measureText(o.text);
+    var th = (m.actualBoundingBoxAscent + m.actualBoundingBoxDescent) || 72;
+    // Keep the text inside the area that has a full period of maze on either side
+    var scale = Math.min((cols - 2 * o.period) * 0.95 / m.width, rows * 0.7 / th);
+    g.font = font(100 * scale);
+    if ('letterSpacing' in g) g.letterSpacing = (8 * scale) + 'px';
+    m = g.measureText(o.text);
+    g.textAlign = 'center';
+    g.fillText(o.text, cols / 2, rows / 2 + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2);
+    var px = g.getImageData(0, 0, cols, rows).data;
+    mask = new Uint8Array(cols * rows);
+    for (var i = 0; i < mask.length; i++) mask[i] = px[i * 4 + 3] > 110 ? 1 : 0;
+  }
+
+  // One row at a time: link pairs of cells that must match, then fill each linked
+  // group with the same random slash. Separation is measured from the midpoint, so
+  // the shape is sampled where the two eyes' lines of sight cross.
+  function generate() {
+    var o = opts();
+    labels(o);
+    cell = o.cell;
+    cols = Math.max(o.period * 3, Math.floor(w / cell));
+    rows = Math.max(4, Math.floor((h - BAND) / cell));
+    x0 = Math.floor((w - cols * cell) / 2);
+    buildMask(o);
+    var near = o.cross ? o.period + o.depth : o.period - o.depth;
+    cells = new Uint8Array(cols * rows);
+    var same = new Int32Array(cols), row = new Uint8Array(cols);
+    for (var y = 0; y < rows; y++) {
+      for (var x = 0; x < cols; x++) same[x] = x;
+      for (x = 0; x < cols; x++) {
+        var sep = mask[y * cols + x] ? near : o.period;
+        var left = x - (sep >> 1), right = left + sep;
+        if (left < 0 || right >= cols) continue;
+        // Merge into the chain of cells already linked to `left`, keeping links pointing right
+        for (var k = same[left]; k !== left && k !== right; k = same[left]) {
+          if (k < right) left = k; else { left = right; right = k; }
+        }
+        same[left] = right;
+      }
+      for (x = cols - 1; x >= 0; x--) row[x] = same[x] === x ? (Math.random() < 0.5 ? 1 : 0) : row[same[x]];
+      cells.set(row, y * cols);
+    }
+    render();
+  }
+
+  function render() {
+    var o = opts();
+    var css = getComputedStyle(document.documentElement);
+    var card = css.getPropertyValue('--card').trim();
+    var fg = css.getPropertyValue('--fg').trim();
+    var accent = css.getPropertyValue('--accent').trim();
+    var dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = card;
+    ctx.fillRect(0, 0, w, h);
+
+    // Guide dots one background period apart: fuse them into three, then look down
+    var gap = o.period * cell;
+    ctx.fillStyle = fg;
+    [w / 2 - gap / 2, w / 2 + gap / 2].forEach(function (cx) {
+      ctx.beginPath(); ctx.arc(cx, BAND / 2, 4, 0, Math.PI * 2); ctx.fill();
+    });
+
+    if (o.peek) {
+      ctx.globalAlpha = 0.25;
+      ctx.fillStyle = accent;
+      for (var i = 0; i < mask.length; i++) {
+        if (mask[i]) ctx.fillRect(x0 + (i % cols) * cell, BAND + Math.floor(i / cols) * cell, cell, cell);
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = Math.max(1, cell * 0.2);
+    ctx.lineCap = 'square';
+    ctx.beginPath();
+    for (var y = 0; y < rows; y++) {
+      var py = BAND + y * cell;
+      for (var x = 0; x < cols; x++) {
+        var px = x0 + x * cell;
+        if (cells[y * cols + x]) { ctx.moveTo(px + cell, py); ctx.lineTo(px, py + cell); }
+        else { ctx.moveTo(px, py); ctx.lineTo(px + cell, py + cell); }
+      }
+    }
+    ctx.stroke();
+  }
+
+  function measure() {
+    var r = canvas.getBoundingClientRect();
+    w = Math.round(r.width); h = Math.round(r.height);
+  }
+
+  var timer;
+  new ResizeObserver(function () {
+    clearTimeout(timer);
+    timer = setTimeout(function () {
+      var ow = w, oh = h;
+      measure();
+      if (w !== ow || h !== oh) generate();
+    }, 120);
+  }).observe(canvas);
+
+  ['view', 'cell', 'period', 'depth'].forEach(function (id) { $(id).addEventListener('input', generate); });
+  $('text').addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(generate, 250); });
+  $('peek').addEventListener('change', render);
+  $('again').addEventListener('click', generate);
+  canvas.addEventListener('click', generate);
+  // Theme changes only recolor; the maze stays the same
+  $('theme').addEventListener('change', render);
+  if (window.matchMedia) matchMedia('(prefers-color-scheme: dark)').addEventListener('change', render);
+
+  measure();
+  generate();
+})();
+</script>
+</body>
+</html>
