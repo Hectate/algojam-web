@@ -1,0 +1,489 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reaction Diffusion — AlgoJam Experiments</title>
+<meta name="description" content="Paint into a live Gray-Scott reaction-diffusion simulation running on the GPU, and watch coral, spots and mazes grow.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cstyle%3Erect{fill:%231f5a6f}path{stroke:%23effcff}@media(prefers-color-scheme:dark){rect{fill:%23163238}path{stroke:%236fd8e8}}%3C/style%3E%3Crect width='16' height='16' rx='3'/%3E%3Cpath d='M4 13 8 5l4 8' stroke-width='2' fill='none'/%3E%3C/svg%3E">
+<style>
+  /* Seafoam palette, copied from the main page. Keep both dark blocks in sync. */
+  :root {
+    --bg: #cde3e5;
+    --card: #d9f7ff;
+    --fg: #000;
+    --muted: #2f4a50;
+    --accent: #1f5a6f;
+    --border: #76a6af;
+    --on-accent: #effcff;
+    --toggle-icon: "\263E\FE0E";
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not(:has(#theme:checked)) {
+      --bg: #0f2226;
+      --card: #163238;
+      --fg: #e3f4f6;
+      --muted: #a3c4c9;
+      --accent: #6fd8e8;
+      --border: #2e6470;
+      --on-accent: #06222a;
+      --toggle-icon: "\2600\FE0E";
+      color-scheme: dark;
+    }
+  }
+  @media (prefers-color-scheme: light) {
+    :root:has(#theme:checked) {
+      --bg: #0f2226;
+      --card: #163238;
+      --fg: #e3f4f6;
+      --muted: #a3c4c9;
+      --accent: #6fd8e8;
+      --border: #2e6470;
+      --on-accent: #06222a;
+      --toggle-icon: "\2600\FE0E";
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: var(--bg) linear-gradient(135deg,
+      color-mix(in srgb, var(--accent) 14%, var(--bg)),
+      var(--bg) 45%,
+      color-mix(in srgb, var(--accent) 10%, var(--bg)));
+    color: var(--fg);
+    font: 17px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main, footer { max-width: 42rem; margin: 0 auto; padding: 0 1rem; }
+  header { padding: 4rem 0 2rem; text-align: right; }
+  h1 { font-size: clamp(2.5rem, 8vw, 4rem); line-height: 1; margin: 0; letter-spacing: -0.03em; }
+  h1 .jam { color: var(--accent); }
+  .tagline { font-size: 1.25rem; color: var(--muted); margin: 0.75rem 0 0; }
+  .back { position: absolute; top: 1.4rem; left: 1rem; }
+  h2 { font-size: 1.15rem; margin: 0 0 0.5rem; text-align: right; }
+  section {
+    border: 1.5px solid transparent;
+    background: linear-gradient(var(--card), var(--card)) padding-box,
+                linear-gradient(135deg, var(--accent), transparent 60%) border-box;
+    padding: 1.25rem 1.5rem; margin-bottom: 1.25rem;
+  }
+  section > :last-child { margin-bottom: 0; }
+  a { color: var(--accent); font-weight: 600; }
+  ol, ul { padding-left: 1.25rem; }
+  footer { padding-top: 2rem; padding-bottom: 3rem; color: var(--muted); font-size: 0.875rem; }
+  .theme { position: absolute; top: 1rem; right: 1rem; cursor: pointer; }
+  .theme input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
+  .theme span { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border: 1px solid var(--border); border-radius: 50%; color: var(--accent); background: var(--card); font-size: 1.25rem; line-height: 1; }
+  .theme span::before { content: var(--toggle-icon); }
+  .theme input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: 0.9rem 1.25rem; align-items: end; }
+  .controls label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.9rem; font-weight: 600; }
+  .controls output { font-weight: 400; color: var(--muted); }
+  .controls input, .controls select, .controls button { font: inherit; accent-color: var(--accent); }
+  .controls input[type="text"], .controls select { padding: 0.35rem 0.5rem; border: 1px solid var(--border); background: var(--bg); color: var(--fg); }
+  .controls .check { flex-direction: row; align-items: center; gap: 0.5rem; }
+  .controls button { padding: 0.5rem 1rem; background: var(--accent); color: var(--on-accent); border: 1px solid var(--border); font-weight: 600; cursor: pointer; }
+  .controls button:hover { filter: brightness(1.12); }
+  .controls :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  code { font-size: 0.95em; }
+  .stage { position: relative; height: min(70vh, 48rem); min-height: 20rem; margin: 0 0 1.25rem; border-block: 1.5px solid var(--border); background: var(--card); }
+  .stage canvas { display: block; width: 100%; height: 100%; cursor: crosshair; touch-action: none; }
+  .stage .fallback[hidden] { display: none; }
+  .stage .fallback { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; padding: 2rem; text-align: center; color: var(--muted); }
+  .controls .buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; grid-column: 1 / -1; justify-content: flex-end; }
+</style>
+</head>
+<body>
+<label class="theme" title="Switch light/dark theme"><input type="checkbox" id="theme" aria-label="Switch light/dark theme"><span aria-hidden="true"></span></label>
+<a class="back" href="../">← AlgoJam</a>
+<main>
+  <header>
+    <h1>Reaction <span class="jam">Diffusion</span></h1>
+    <p class="tagline">Two simulated chemicals, and a brush to stir them with.</p>
+  </header>
+</main>
+
+<div class="stage">
+  <canvas id="sim" role="img" aria-label="A live simulation of two chemicals reacting, growing organic patterns like coral, spots and fingerprints. Drag to paint more chemical in."></canvas>
+  <p class="fallback" id="fallback" hidden>This experiment needs WebGL2 with floating-point render targets, which this browser or device doesn't offer.</p>
+</div>
+
+<main>
+  <section id="controls">
+    <h2>Controls</h2>
+    <div class="controls">
+      <label>Pattern
+        <select id="preset">
+          <option value="0.0545,0.062">Coral</option>
+          <option value="0.0367,0.0649">Mitosis</option>
+          <option value="0.029,0.057">Maze</option>
+          <option value="0.039,0.058">Holes</option>
+          <option value="0.078,0.061">Worms</option>
+          <option value="0.014,0.045">Waves</option>
+          <option value="custom" disabled>Custom</option>
+        </select>
+      </label>
+      <label>Feed <output id="feedOut"></output><input type="range" id="feed" min="0.010" max="0.090" step="0.0005" value="0.0545"></label>
+      <label>Kill <output id="killOut"></output><input type="range" id="kill" min="0.045" max="0.070" step="0.0005" value="0.062"></label>
+      <label>Brush
+        <select id="mode">
+          <option value="1">Add chemical</option>
+          <option value="2">Erase</option>
+        </select>
+      </label>
+      <label>Brush size <output id="sizeOut"></output><input type="range" id="size" min="3" max="60" value="12"></label>
+      <label>Speed <output id="speedOut"></output><input type="range" id="speed" min="1" max="40" value="16"></label>
+      <div class="buttons">
+        <button type="button" id="pause">Pause</button>
+        <button type="button" id="reseed">Reseed</button>
+        <button type="button" id="clear">Clear</button>
+        <button type="button" id="save">Save PNG</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="how-it-works">
+    <h2>How it works</h2>
+    <p>Two chemicals, A and B, share a flat dish. A is fed in at a steady rate. Wherever B meets A, it turns A into more B (A + 2B → 3B). B is removed at a steady rate too. Both chemicals spread to their neighbours, but A spreads twice as fast as B.</p>
+    <p>That's the whole model, known as Gray-Scott. Only two numbers change the outcome: the <i>feed</i> rate for A and the <i>kill</i> rate for B. Tiny changes to them give coral, dividing cells, mazes or rippling waves. John Pearson catalogued dozens of these regimes in 1993. Alan Turing proposed the idea in 1952 as a way animals might get their spots and stripes. <a href="https://en.wikipedia.org/wiki/Reaction%E2%80%93diffusion_system">Read more on Wikipedia</a>.</p>
+    <p>The page runs entirely on the GPU. Each pixel of the dish is a cell, and a WebGL2 shader updates every cell in parallel, many times per frame. The dish starts from a scatter of random noise. Paint into it, change the pattern while it grows, and see what forms.</p>
+  </section>
+</main>
+
+<footer>
+  <p>Drag across the dish to add chemical. Part of the <a href="../">AlgoJam</a> experiments.</p>
+</footer>
+
+<script>
+(function () {
+  var canvas = document.getElementById('sim');
+  var $ = function (id) { return document.getElementById(id); };
+  var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function fail() {
+    canvas.hidden = true;
+    $('fallback').hidden = false;
+    ['pause', 'reseed', 'clear', 'save'].forEach(function (id) { $(id).disabled = true; });
+  }
+
+  var gl = canvas.getContext('webgl2', { antialias: false, alpha: false, depth: false, stencil: false });
+  if (!gl) { fail(); return; }
+
+  // The simulation state lives in float textures: A in red, B in green.
+  // Full 32-bit floats where the GPU can render to them, half floats otherwise.
+  var fmt = null;
+  if (gl.getExtension('EXT_color_buffer_float')) fmt = { internal: gl.RGBA32F, type: gl.FLOAT };
+  else if (gl.getExtension('EXT_color_buffer_half_float')) fmt = { internal: gl.RGBA16F, type: gl.HALF_FLOAT };
+  if (!fmt) { fail(); return; }
+
+  var VERT = '#version 300 es\n' +
+    'const vec2 P[3] = vec2[3](vec2(-1.0, -1.0), vec2(3.0, -1.0), vec2(-1.0, 3.0));\n' +
+    'void main() { gl_Position = vec4(P[gl_VertexID], 0.0, 1.0); }';
+
+  var HEAD = '#version 300 es\nprecision highp float;\nprecision highp sampler2D;\nout vec4 o;\n';
+
+  // One Gray-Scott step, with a 9-point Laplacian and wrap-around edges.
+  // The brush is a capsule from the last pointer position to the current one.
+  var SIM = HEAD +
+    'uniform sampler2D u_state;\n' +
+    'uniform vec2 u_fk;\n' +
+    'uniform vec4 u_seg;\n' +
+    'uniform vec2 u_brush;\n' +
+    'ivec2 S;\n' +
+    'vec2 at(ivec2 p) { return texelFetch(u_state, (p + S) % S, 0).xy; }\n' +
+    'void main() {\n' +
+    '  S = textureSize(u_state, 0);\n' +
+    '  ivec2 p = ivec2(gl_FragCoord.xy);\n' +
+    '  vec2 c = at(p);\n' +
+    '  vec2 lap = -c\n' +
+    '    + 0.2 * (at(p + ivec2(1, 0)) + at(p - ivec2(1, 0)) + at(p + ivec2(0, 1)) + at(p - ivec2(0, 1)))\n' +
+    '    + 0.05 * (at(p + ivec2(1, 1)) + at(p - ivec2(1, 1)) + at(p + ivec2(1, -1)) + at(p - ivec2(1, -1)));\n' +
+    '  float a = c.x, b = c.y, r = a * b * b;\n' +
+    '  a += lap.x - r + u_fk.x * (1.0 - a);\n' +
+    '  b += 0.5 * lap.y + r - (u_fk.x + u_fk.y) * b;\n' +
+    '  if (u_brush.y > 0.0) {\n' +
+    '    vec2 q = gl_FragCoord.xy - u_seg.xy, d = u_seg.zw - u_seg.xy;\n' +
+    '    float t = clamp(dot(q, d) / max(dot(d, d), 1e-4), 0.0, 1.0);\n' +
+    '    if (length(q - d * t) < u_brush.x) {\n' +
+    '      if (u_brush.y < 1.5) { a = 0.5; b = 1.0; } else { a = 1.0; b = 0.0; }\n' +
+    '    }\n' +
+    '  }\n' +
+    '  o = vec4(clamp(a, 0.0, 1.0), clamp(b, 0.0, 1.0), 0.0, 1.0);\n' +
+    '}';
+
+  // Starting state: blobs of B from thresholded value noise, broken up by speckle,
+  // so the dish has something to grow from. Mode 1 clears to plain A.
+  var SEED = HEAD +
+    'uniform float u_seed;\n' +
+    'uniform float u_clear;\n' +
+    'float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7)) + u_seed) * 43758.5453); }\n' +
+    'float noise(vec2 p) {\n' +
+    '  vec2 i = floor(p), f = fract(p);\n' +
+    '  f = f * f * (3.0 - 2.0 * f);\n' +
+    '  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);\n' +
+    '}\n' +
+    'void main() {\n' +
+    '  vec2 p = gl_FragCoord.xy;\n' +
+    '  float n = 0.65 * noise(p / 28.0) + 0.35 * noise(p / 9.0 + 17.0);\n' +
+    '  float b = step(0.66, n) * step(0.45, hash(floor(p / 2.0) + 91.0));\n' +
+    '  b = max(b, step(0.9993, hash(floor(p / 3.0) + 7.0)));\n' +
+    '  b *= 1.0 - u_clear;\n' +
+    '  o = vec4(1.0 - 0.5 * b, b, 0.0, 1.0);\n' +
+    '}';
+
+  // Resample an old state into a resized dish, so a window resize keeps the picture
+  var COPY = HEAD +
+    'uniform sampler2D u_old;\n' +
+    'uniform vec2 u_size;\n' +
+    'void main() {\n' +
+    '  vec2 os = vec2(textureSize(u_old, 0));\n' +
+    '  o = texelFetch(u_old, ivec2(gl_FragCoord.xy * os / u_size), 0);\n' +
+    '}';
+
+  // Draw the dish at screen resolution: bilinear lookup by hand (float textures
+  // aren't always filterable), then map the amount of B onto the page palette.
+  var SHOW = HEAD +
+    'uniform sampler2D u_state;\n' +
+    'uniform vec2 u_view;\n' +
+    'uniform vec3 u_bg, u_fg, u_hi;\n' +
+    'float B(ivec2 p, ivec2 s) { return texelFetch(u_state, clamp(p, ivec2(0), s - 1), 0).y; }\n' +
+    'void main() {\n' +
+    '  ivec2 s = textureSize(u_state, 0);\n' +
+    '  vec2 uv = gl_FragCoord.xy / u_view * vec2(s) - 0.5;\n' +
+    '  ivec2 i = ivec2(floor(uv));\n' +
+    '  vec2 f = fract(uv);\n' +
+    '  float b = mix(mix(B(i, s), B(i + ivec2(1, 0), s), f.x), mix(B(i + ivec2(0, 1), s), B(i + ivec2(1, 1), s), f.x), f.y);\n' +
+    '  vec3 col = mix(u_bg, u_fg, smoothstep(0.06, 0.28, b));\n' +
+    '  col = mix(col, u_hi, 0.55 * smoothstep(0.28, 0.45, b));\n' +
+    '  o = vec4(col, 1.0);\n' +
+    '}';
+
+  function program(fs) {
+    var p = gl.createProgram();
+    [[gl.VERTEX_SHADER, VERT], [gl.FRAGMENT_SHADER, fs]].forEach(function (s) {
+      var sh = gl.createShader(s[0]);
+      gl.shaderSource(sh, s[1]);
+      gl.compileShader(sh);
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh));
+      gl.attachShader(p, sh);
+    });
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    var u = {}, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+    for (var k = 0; k < n; k++) {
+      var name = gl.getActiveUniform(p, k).name;
+      u[name] = gl.getUniformLocation(p, name);
+    }
+    return { p: p, u: u };
+  }
+
+  var sim, seed, copy, show;
+  try { sim = program(SIM); seed = program(SEED); copy = program(COPY); show = program(SHOW); }
+  catch (e) { console.error(e); fail(); return; }
+
+  gl.bindVertexArray(gl.createVertexArray());
+
+  function target(w, h) {
+    var tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, fmt.internal, w, h, 0, gl.RGBA, fmt.type, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    var fb = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    var ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    return { tex: tex, fb: fb, ok: ok };
+  }
+
+  // Two textures ping-pong: read from one, write the next step into the other
+  var bufs = null, simW = 0, simH = 0, cssW = 0, cssH = 0;
+  var MAX_SIDE = 1400; // one simulation cell per CSS pixel, capped for very large screens
+
+  function pass(prog, out, w, h) {
+    gl.useProgram(prog.p);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, out ? out.fb : null);
+    gl.viewport(0, 0, w, h);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  function reseed(clear) {
+    gl.useProgram(seed.p);
+    gl.uniform1f(seed.u.u_seed, Math.random() * 1000);
+    gl.uniform1f(seed.u.u_clear, clear ? 1 : 0);
+    pass(seed, bufs[0], simW, simH);
+  }
+
+  function resize() {
+    var r = canvas.getBoundingClientRect();
+    cssW = Math.max(1, Math.round(r.width));
+    cssH = Math.max(1, Math.round(r.height));
+    var dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(cssW * dpr);
+    canvas.height = Math.round(cssH * dpr);
+    var scale = Math.min(1, MAX_SIDE / Math.max(cssW, cssH));
+    var w = Math.max(16, Math.round(cssW * scale)), h = Math.max(16, Math.round(cssH * scale));
+    if (bufs && w === simW && h === simH) return;
+    var next = [target(w, h), target(w, h)];
+    if (!next[0].ok || !next[1].ok) { fail(); return false; }
+    var old = bufs;
+    bufs = next; simW = w; simH = h;
+    if (old) {
+      gl.useProgram(copy.p);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, old[0].tex);
+      gl.uniform1i(copy.u.u_old, 0);
+      gl.uniform2f(copy.u.u_size, w, h);
+      pass(copy, bufs[0], w, h);
+      old.forEach(function (b) { gl.deleteTexture(b.tex); gl.deleteFramebuffer(b.fb); });
+    } else {
+      reseed(false);
+    }
+  }
+
+  function hex(c) {
+    var m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(c.trim());
+    return m ? [parseInt(m[1], 16) / 255, parseInt(m[2], 16) / 255, parseInt(m[3], 16) / 255] : [0, 0, 0];
+  }
+  var colors;
+  function readColors() {
+    var css = getComputedStyle(document.documentElement);
+    colors = {
+      bg: hex(css.getPropertyValue('--card')),
+      fg: hex(css.getPropertyValue('--accent')),
+      hi: hex(css.getPropertyValue('--fg'))
+    };
+  }
+
+  // Pointer state, in simulation cells (origin bottom-left, like gl_FragCoord)
+  var down = false, from = null, to = null;
+  function cellAt(e) {
+    var r = canvas.getBoundingClientRect();
+    return [(e.clientX - r.left) / cssW * simW, (1 - (e.clientY - r.top) / cssH) * simH];
+  }
+  canvas.addEventListener('pointerdown', function (e) {
+    if (e.button !== 0) return;
+    try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* synthetic or already-released pointer */ }
+    down = true;
+    from = to = cellAt(e);
+    if (paused) frame();
+  });
+  canvas.addEventListener('pointermove', function (e) {
+    if (!down) return;
+    to = cellAt(e);
+    if (paused) frame();
+  });
+  ['pointerup', 'pointercancel'].forEach(function (t) {
+    canvas.addEventListener(t, function () { down = false; });
+  });
+
+  function step(brush) {
+    gl.useProgram(sim.p);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, bufs[0].tex);
+    gl.uniform1i(sim.u.u_state, 0);
+    gl.uniform2f(sim.u.u_fk, +$('feed').value, +$('kill').value);
+    if (brush) {
+      gl.uniform4f(sim.u.u_seg, from[0], from[1], to[0], to[1]);
+      gl.uniform2f(sim.u.u_brush, +$('size').value * simW / cssW, +$('mode').value);
+    } else {
+      gl.uniform2f(sim.u.u_brush, 0, 0);
+    }
+    pass(sim, bufs[1], simW, simH);
+    bufs.reverse();
+  }
+
+  function render() {
+    gl.useProgram(show.p);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, bufs[0].tex);
+    gl.uniform1i(show.u.u_state, 0);
+    gl.uniform2f(show.u.u_view, canvas.width, canvas.height);
+    gl.uniform3fv(show.u.u_bg, colors.bg);
+    gl.uniform3fv(show.u.u_fg, colors.fg);
+    gl.uniform3fv(show.u.u_hi, colors.hi);
+    pass(show, null, canvas.width, canvas.height);
+  }
+
+  // One frame: the brush is applied on the first step, then the dish keeps reacting.
+  // While paused, painting still lands but nothing else moves.
+  var paused = reduce, raf = 0;
+  function frame() {
+    var n = paused ? (down ? 1 : 0) : +$('speed').value;
+    for (var k = 0; k < n; k++) {
+      if (k === 0 && down) { step(true); from = to; }
+      else if (!paused) step(false);
+    }
+    render();
+  }
+  function loop() {
+    frame();
+    raf = paused ? 0 : requestAnimationFrame(loop);
+  }
+  function setPaused(p) {
+    paused = p;
+    $('pause').textContent = p ? 'Play' : 'Pause';
+    if (!p && !raf) raf = requestAnimationFrame(loop);
+  }
+
+  // Controls
+  function labels() {
+    $('feedOut').textContent = (+$('feed').value).toFixed(4);
+    $('killOut').textContent = (+$('kill').value).toFixed(4);
+    $('sizeOut').textContent = $('size').value + ' px';
+    var s = +$('speed').value;
+    $('speedOut').textContent = s + (s === 1 ? ' step' : ' steps') + ' per frame';
+  }
+  $('preset').addEventListener('change', function () {
+    var v = this.value.split(',');
+    $('feed').value = v[0]; $('kill').value = v[1];
+    labels();
+  });
+  ['feed', 'kill'].forEach(function (id) {
+    $(id).addEventListener('input', function () { $('preset').value = 'custom'; labels(); });
+  });
+  ['size', 'speed'].forEach(function (id) { $(id).addEventListener('input', labels); });
+  $('pause').addEventListener('click', function () { setPaused(!paused); });
+  $('reseed').addEventListener('click', function () { reseed(false); render(); });
+  $('clear').addEventListener('click', function () { reseed(true); render(); });
+  $('save').addEventListener('click', function () {
+    render(); // draw and read back in the same task, before the buffer is presented
+    canvas.toBlob(function (blob) {
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'algojam-reaction-diffusion.png';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+    });
+  });
+  function recolor() { readColors(); render(); }
+  $('theme').addEventListener('change', recolor);
+  if (window.matchMedia) matchMedia('(prefers-color-scheme: dark)').addEventListener('change', recolor);
+
+  var timer;
+  new ResizeObserver(function () {
+    clearTimeout(timer);
+    timer = setTimeout(function () { if (resize() !== false) render(); }, 120);
+  }).observe(canvas);
+
+  canvas.addEventListener('webglcontextlost', function (e) { e.preventDefault(); cancelAnimationFrame(raf); fail(); });
+
+  readColors();
+  labels();
+  if (resize() === false) return;
+  // Let the seed grow a little before the first frame, so the dish opens already alive
+  for (var k = 0; k < 400; k++) step(false);
+  render();
+  setPaused(paused);
+})();
+</script>
+</body>
+</html>
