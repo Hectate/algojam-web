@@ -90,6 +90,10 @@
   .controls input, .controls select, .controls button { font: inherit; accent-color: var(--accent); }
   .controls input[type="text"], .controls select { padding: 0.35rem 0.5rem; border: 1px solid var(--border); background: var(--bg); color: var(--fg); }
   .controls .check { flex-direction: row; align-items: center; gap: 0.5rem; }
+  /* Line labels up along the top, whether a control has a value readout or not */
+  .controls { align-items: start; }
+  .controls .check { align-self: center; }
+  .controls .buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; grid-column: 1 / -1; justify-content: flex-end; }
   .controls button { padding: 0.5rem 1rem; background: var(--accent); color: var(--on-accent); border: 1px solid var(--border); font-weight: 600; cursor: pointer; }
   .controls button:hover { filter: brightness(1.12); }
   .controls :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -123,7 +127,7 @@
       <label>Period <output id="periodOut"></output><input type="range" id="period" min="6" max="20" value="12"></label>
       <label>Depth <output id="depthOut"></output><input type="range" id="depth" min="1" max="3" value="1"></label>
       <label class="check"><input type="checkbox" id="peek"> Show the hidden shape</label>
-      <button type="button" id="again">New maze</button>
+      <div class="buttons"><button type="button" id="again">New maze</button></div>
     </div>
   </section>
 

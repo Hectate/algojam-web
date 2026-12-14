@@ -94,6 +94,9 @@
   .stage canvas { display: block; width: 100%; height: 100%; cursor: crosshair; touch-action: none; }
   .stage .fallback[hidden] { display: none; }
   .stage .fallback { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; padding: 2rem; text-align: center; color: var(--muted); }
+  /* Line labels up along the top, whether a control has a value readout or not */
+  .controls { align-items: start; }
+  .controls .check { align-self: center; }
   .controls .buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; grid-column: 1 / -1; justify-content: flex-end; }
 </style>
 </head>
